@@ -83,7 +83,7 @@
 
 ```bash
 # 1. Клонирование репозитория и установка зависимостей
-git clone [https://github.com/ReallyNerd/zertte2026-ai-winchesters.git](https://github.com/ReallyNerd/zertte2026-ai-winchesters.git)
+git clone https://github.com/ReallyNerd/zertte2026-ai-winchesters.git
 cd zertte2026-ai-winchesters
 python -m venv .venv
 source .venv/bin/activate  # для Windows: .venv\Scripts\activate
