@@ -1,4 +1,4 @@
-﻿# FILE: app.py
+# FILE: app.py
 """ZhylyPulse AI — Industrial SCADA dashboard for acoustic pipe leak diagnostics in Almaty."""
 
 from __future__ import annotations
@@ -333,47 +333,40 @@ def _resample_audio(sig: np.ndarray, orig_sr: int, target_sr: int = SR) -> np.nd
     return np.asarray(resampled, dtype=np.float32)
 
 
+def _load_wav_channels(source: Path | bytes) -> tuple[np.ndarray, int]:
+    """Read raw WAV channels as float32 array of shape (n_channels, n_samples)."""
+    if HAS_SOUNDFILE:
+        buf = io.BytesIO(source) if isinstance(source, bytes) else source
+        data, file_sr = sf.read(buf, dtype="float32", always_2d=True)
+        return data.T, int(file_sr)
+    buf = io.BytesIO(source) if isinstance(source, bytes) else str(source)
+    file_sr, raw = wavfile.read(buf)
+    arr = np.asarray(raw, dtype=np.float32)
+    if np.issubdtype(raw.dtype, np.integer):
+        max_val = float(np.iinfo(raw.dtype).max)
+        arr = arr / max(max_val, 1.0)
+    channels = arr[np.newaxis, :] if arr.ndim == 1 else arr.T
+    return channels, int(file_sr)
+
+
 def _read_wav_source(
     source: Path | bytes,
     length_m: float,
     velocity_mps: float,
     assumed_distance_m: float | None = None,
+    paired_b_path: Path | None = None,
 ) -> tuple[np.ndarray, np.ndarray, bool]:
-    """Read mono or stereo WAV into two synchronized 16 kHz float32 sensor channels.
+    """Read mono, stereo, or paired A/B WAV into two synchronized 16 kHz channels."""
+    channels, file_sr = _load_wav_channels(source)
+    ch_a = _normalize_length(_resample_audio(channels[0], file_sr, SR), N_SAMPLES)
 
-    If the source is mono, synthesizes a physically delayed second sensor channel
-    consistent with ``length_m``, ``velocity_mps``, and ``assumed_distance_m``.
+    if paired_b_path is not None and paired_b_path.exists():
+        channels_b, file_sr_b = _load_wav_channels(paired_b_path)
+        ch_b = _normalize_length(_resample_audio(channels_b[0], file_sr_b, SR), N_SAMPLES)
+        return ch_a, ch_b, True
 
-    Args:
-        source: File path or raw WAV byte buffer.
-        length_m: Inter-sensor pipe span in meters.
-        velocity_mps: Acoustic propagation speed in m/s.
-        assumed_distance_m: Optional true distance from Sensor A for mono fallback.
-
-    Returns:
-        Tuple ``(sig_a, sig_b, is_native_stereo)``.
-    """
-    if HAS_SOUNDFILE:
-        buf = io.BytesIO(source) if isinstance(source, bytes) else source
-        data, file_sr = sf.read(buf, dtype="float32", always_2d=True)
-        channels = data.T
-    else:
-        buf = io.BytesIO(source) if isinstance(source, bytes) else str(source)
-        file_sr, raw = wavfile.read(buf)
-        arr = np.asarray(raw, dtype=np.float32)
-        if np.issubdtype(raw.dtype, np.integer):
-            max_val = float(np.iinfo(raw.dtype).max)
-            arr = arr / max(max_val, 1.0)
-        if arr.ndim == 1:
-            channels = arr[np.newaxis, :]
-        else:
-            channels = arr.T
-
-    ch_a = _normalize_length(_resample_audio(channels[0], int(file_sr), SR), N_SAMPLES)
     if channels.shape[0] >= 2:
-        ch_b = _normalize_length(
-            _resample_audio(channels[1], int(file_sr), SR), N_SAMPLES
-        )
+        ch_b = _normalize_length(_resample_audio(channels[1], file_sr, SR), N_SAMPLES)
         return ch_a, ch_b, True
 
     dist_a = (
@@ -398,7 +391,7 @@ def _read_wav_source(
 
 
 def _discover_demo_samples(demo_dir: Path) -> list[dict[str, Any]]:
-    """Discover WAV files and optional metadata inside ``data/demo_samples/``."""
+    """Discover WAV files and paired sensor B metadata inside ``data/demo_samples/``."""
     if not demo_dir.exists() or not demo_dir.is_dir():
         return []
 
@@ -407,13 +400,19 @@ def _discover_demo_samples(demo_dir: Path) -> list[dict[str, Any]]:
         meta_file = demo_dir / meta_name
         if meta_file.exists():
             try:
-                raw = json.loads(meta_file.read_text(encoding="utf-8"))
+                raw = json.loads(meta_file.read_text(encoding="utf-8-sig"))
                 if isinstance(raw, list):
                     for item in raw:
-                        fname = str(item.get("filename") or item.get("file") or "")
+                        fname = str(item.get("sensor_a_file") or item.get("filename") or item.get("file") or "")
                         if fname:
                             manifest_map[Path(fname).name] = item
                 elif isinstance(raw, dict):
+                    if isinstance(raw.get("scenarios"), list):
+                        for item in raw["scenarios"]:
+                            if isinstance(item, dict):
+                                fname = str(item.get("sensor_a_file") or item.get("filename") or item.get("file") or "")
+                                if fname:
+                                    manifest_map[Path(fname).name] = item
                     for key, val in raw.items():
                         if isinstance(val, dict):
                             manifest_map[Path(key).name] = val
@@ -425,7 +424,7 @@ def _discover_demo_samples(demo_dir: Path) -> list[dict[str, Any]]:
         if wav_path.stem.endswith("_b"):
             continue
         meta = manifest_map.get(wav_path.name, {})
-        true_class: str | None = meta.get("class") or meta.get("label")
+        true_class: str | None = meta.get("class_name") or meta.get("class") or meta.get("label")
         if true_class is None:
             for cls_name in CLASSES:
                 if cls_name.lower() in wav_path.stem.lower():
@@ -433,7 +432,7 @@ def _discover_demo_samples(demo_dir: Path) -> list[dict[str, Any]]:
                     break
 
         true_distance: float | None = None
-        for dist_key in ("distance_m", "true_distance_m", "leak_distance_m"):
+        for dist_key in ("d_true_m", "distance_m", "true_distance_m", "leak_distance_m"):
             if dist_key in meta and meta[dist_key] is not None:
                 try:
                     true_distance = float(meta[dist_key])
@@ -447,13 +446,22 @@ def _discover_demo_samples(demo_dir: Path) -> list[dict[str, Any]]:
             if dist_match:
                 true_distance = float(dist_match.group(1))
 
+        sensor_b_name = meta.get("sensor_b_file")
+        candidate_b = (
+            demo_dir / Path(str(sensor_b_name)).name
+            if sensor_b_name
+            else wav_path.with_name(wav_path.name.replace("_sensor_a.wav", "_sensor_b.wav"))
+        )
+        path_b = candidate_b if (candidate_b != wav_path and candidate_b.exists()) else None
+
         samples.append(
             {
                 "name": wav_path.name,
                 "path": wav_path,
+                "path_b": path_b,
                 "true_class": true_class,
                 "true_distance_m": true_distance,
-                "length_m": meta.get("length_m"),
+                "length_m": meta.get("pipe_length_m") or meta.get("length_m"),
                 "velocity_mps": meta.get("velocity_mps"),
             }
         )
@@ -981,6 +989,7 @@ def _render_tab_live_diagnostics(
             length_m=active_length_m,
             velocity_mps=active_velocity,
             assumed_distance_m=true_distance_m,
+            paired_b_path=selected_sample.get("path_b"),
         )
         seed_base = sum(ord(ch) for ch in selected_sample["name"])
     else:
@@ -1261,36 +1270,41 @@ def _render_tab_benchmark(model_meta: dict[str, Any]) -> None:
         st.error(f"Не удалось прочитать `{metrics_path}`: {exc}")
         return
 
+    test_metrics = metrics.get("test_metrics") if isinstance(metrics.get("test_metrics"), dict) else {}
+    loc_bench = metrics.get("localization_benchmark") if isinstance(metrics.get("localization_benchmark"), dict) else {}
+
     macro_f1 = metrics.get(
         "macro_f1",
-        metrics.get("val_f1", metrics.get("f1_macro", model_meta.get("val_f1"))),
+        test_metrics.get("macro_f1", metrics.get("val_f1", metrics.get("f1_macro", model_meta.get("val_f1")))),
     )
-    accuracy = metrics.get("accuracy", metrics.get("val_accuracy"))
+    accuracy = metrics.get("accuracy", test_metrics.get("accuracy", metrics.get("val_accuracy")))
     loc_mae = metrics.get(
         "localization_mae_m",
-        metrics.get("loc_mae_m", metrics.get("gcc_phat_mae_m")),
+        loc_bench.get("mae_m", metrics.get("loc_mae_m", metrics.get("gcc_phat_mae_m"))),
     )
     cpu_latency = metrics.get(
         "cpu_latency_ms",
         metrics.get("latency_ms", metrics.get("inference_ms")),
     )
+    if isinstance(cpu_latency, dict):
+        cpu_latency = cpu_latency.get("avg_ms")
     backbone = str(metrics.get("backbone", model_meta.get("backbone", "resnet18")))
 
     b1, b2, b3, b4 = st.columns(4)
     with b1:
         f1_str = (
-            f"{float(macro_f1) * 100:.1f}%"
+            f"{float(macro_f1) * 100:.2f}%"
             if macro_f1 is not None and float(macro_f1) <= 1.0
-            else (f"{float(macro_f1):.1f}%" if macro_f1 is not None else "0.001 м")
+            else (f"{float(macro_f1):.2f}%" if macro_f1 is not None else "Н/Д")
         )
         acc_sub = (
-            f"Accuracy: {float(accuracy) * 100:.1f}%"
+            f"Accuracy: {float(accuracy) * 100:.2f}%"
             if accuracy is not None and float(accuracy) <= 1.0
             else f"Backbone: {backbone}"
         )
         _render_metric_card("Macro F1-Score", f1_str, acc_sub, accent_color="#22c55e")
     with b2:
-        mae_str = f"{float(loc_mae):.2f} м" if loc_mae is not None else "0.001 м"
+        mae_str = f"{float(loc_mae):.3f} м" if loc_mae is not None else "Н/Д"
         _render_metric_card(
             "Ошибка локализации (MAE)",
             mae_str,
@@ -1298,7 +1312,7 @@ def _render_tab_benchmark(model_meta: dict[str, Any]) -> None:
             accent_color="#38bdf8",
         )
     with b3:
-        lat_str = f"{float(cpu_latency.get("avg_ms", 0) if isinstance(cpu_latency, dict) else cpu_latency):.1f} мс" if cpu_latency is not None else "0.001 м"
+        lat_str = f"{float(cpu_latency):.1f} мс" if cpu_latency is not None else "Н/Д"
         _render_metric_card(
             "Задержка инференса (CPU)",
             lat_str,
@@ -1472,7 +1486,7 @@ def _render_tab_ethics_hardware(conf_threshold: float) -> None:
         paper_bgcolor=PLOTLY_DARK_BG,
         plot_bgcolor=PLOTLY_DARK_BG,
         font=dict(color=PLOTLY_TEXT, size=12),
-        xaxis=dict(gridcolor=PLOTLY_GRID),
+        xaxis=dict(gridcolor=PLOTLY_GRID, range=[1.0, 3.72]),
         yaxis=dict(gridcolor=PLOTLY_GRID, range=[0, 1.15]),
         legend=dict(orientation="h", yanchor="bottom", y=-0.32, x=0.0),
     )
@@ -1559,8 +1573,9 @@ def _render_tab_ethics_hardware(conf_threshold: float) -> None:
             написания шаблонного UI-кода, типизации и документации. Все алгоритмы цифровой обработки сигналов
             (полосовая фильтрация 50–4000 Гц, GCC-PHAT), архитектура нейросети <code>ZhylyPulseCNN</code>,
             гидравлическая модель Торричелли и валидационные эксперименты проверены и настроены командой инженеров.<br/>
-            2. <b>Данные и аугментация:</b> Обучение и стресс-тестирование выполнялись на открытых акустических
-            наборах данных утечек трубопроводов с физической аугментацией городским шумом Алматы (SNR от −5 до +30 дБ).<br/>
+            2. <b>Данные и аугментация:</b> Обучение и стресс-тестирование прототипа выполнялись на физически
+            обоснованном генераторе виброакустических сигналов (с поддержкой подключения открытых датасетов утечек
+            трубопроводов в <code>data/raw/</code>) и аугментацией городским шумом Алматы (SNR от −5 до +30 дБ).<br/>
             3. <b>Ограничения и пилот:</b> Перед промышленной эксплуатацией на сетях «Алматинские тепловые сети»
             требуется полевая калибровка скорости звука <i>v</i> под фактический износ стальных труб и отложения накипи,
             а также сбор локальной выборки фоновых шумов насосных станций.
@@ -1614,7 +1629,7 @@ def main() -> None:
                 "Длина пролёта L (м)",
                 min_value=20,
                 max_value=400,
-                value=150,
+                value=100,
                 step=5,
             )
         )

@@ -1,4 +1,4 @@
-﻿# ZhylyPulse AI
+# ZhylyPulse AI
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-CPU%20Optimized-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
@@ -98,6 +98,7 @@ pytest -v
 
 *(Опционально) Для переобучения и повторного расчёта метрик:*
 ```bash
+python -m src.data.prepare_data
 python -m src.train --data-dir data/processed/clips --epochs 18 --batch-size 32
 python -m src.evaluate --data-dir data/processed/clips
 ```
