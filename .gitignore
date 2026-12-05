@@ -1,0 +1,13 @@
+﻿__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.env
+.DS_Store
+data/raw/
+.pytest_cache/
+
+.vscode/
+
+data/processed/

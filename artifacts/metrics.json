@@ -1,0 +1,110 @@
+{
+  "checkpoint": "C:\\Projects\\zertte2026-ai-winchesters\\models\\zhylypulse_best.pt",
+  "backbone": "resnet18",
+  "classes": [
+    "No_Leak",
+    "Circumferential_Crack",
+    "Longitudinal_Crack",
+    "Gasket_Leak",
+    "Orifice_Leak"
+  ],
+  "num_test_samples": 263,
+  "test_metrics": {
+    "accuracy": 0.9961977186311787,
+    "macro_f1": 0.9961890935486798,
+    "per_class_f1": {
+      "No_Leak": 1.0,
+      "Circumferential_Crack": 0.9902912621359223,
+      "Longitudinal_Crack": 1.0,
+      "Gasket_Leak": 0.9906542056074766,
+      "Orifice_Leak": 1.0
+    },
+    "confusion_matrix": [
+      [
+        53,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        51,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        53,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        53,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        52
+      ]
+    ]
+  },
+  "snr_robustness": {
+    "-5": {
+      "snr_db": -5.0,
+      "accuracy": 0.8631178707224335,
+      "macro_f1": 0.8646549443399923
+    },
+    "0": {
+      "snr_db": 0.0,
+      "accuracy": 0.973384030418251,
+      "macro_f1": 0.9734795398281637
+    },
+    "5": {
+      "snr_db": 5.0,
+      "accuracy": 0.9961977186311787,
+      "macro_f1": 0.9961890935486798
+    },
+    "10": {
+      "snr_db": 10.0,
+      "accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    "15": {
+      "snr_db": 15.0,
+      "accuracy": 1.0,
+      "macro_f1": 1.0
+    },
+    "20": {
+      "snr_db": 20.0,
+      "accuracy": 1.0,
+      "macro_f1": 1.0
+    }
+  },
+  "localization_benchmark": {
+    "num_trials": 50.0,
+    "snr_db": 5.0,
+    "pipe_length_m": 100.0,
+    "velocity_mps": 1250.0,
+    "mae_m": 0.0007123134248211827,
+    "rmse_m": 0.000829905808920365,
+    "median_error_m": 0.0008489310421948559,
+    "mean_confidence": 1.0,
+    "mean_psr": 72.20247955322266
+  },
+  "cpu_latency_ms": {
+    "num_runs": 50.0,
+    "avg_ms": 46.38553799712099,
+    "std_ms": 13.678057173506412,
+    "p95_ms": 59.829435008578,
+    "model_only_avg_ms": 15.991447999840602
+  }
+}
