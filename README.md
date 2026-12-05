@@ -1,4 +1,4 @@
-# ZhylyPulse
+﻿# ZhylyPulse
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-CPU%20Optimized-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
@@ -53,5 +53,5 @@
                                          v
 +-----------------------------------------------------------------------------+
 |                 4. Интерфейс оператора (Streamlit Dashboard)                |
-|    Статус участка | Координата утечки (м) | Grad-CAM | Экспорт отчёта       |
+|    Статус участка | Координата утечки (м) | Grad-CAM | Ущерб (₸)            |
 +-----------------------------------------------------------------------------+

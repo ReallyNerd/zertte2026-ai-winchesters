@@ -1294,7 +1294,7 @@ def _render_tab_benchmark(model_meta: dict[str, Any]) -> None:
         _render_metric_card(
             "Ошибка локализации (MAE)",
             mae_str,
-            "GCC-PHAT на 200 м пролёте",
+            "GCC-PHAT на 100 м пролёте",
             accent_color="#38bdf8",
         )
     with b3:
@@ -1693,5 +1693,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
 
 
