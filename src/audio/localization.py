@@ -59,11 +59,17 @@ def gcc_phat_localize(
     confidence = float(np.clip((psr - 3.0) / 12.0, 0.0, 1.0))
 
     step = max(1, len(valid_cc) // 400)
+    if step > 1:
+        idx = np.arange(0, len(valid_cc), step)
+        peak_window = np.arange(max(0, rel_idx - 3), min(len(valid_cc), rel_idx + 4))
+        idx = np.unique(np.concatenate([idx, peak_window]))
+    else:
+        idx = np.arange(len(valid_cc))
     return {
         "distance_m": distance_m,
         "delay_s": delay_s,
         "psr": psr,
         "confidence": confidence,
-        "cc_curve": valid_cc[::step].astype(np.float32),
-        "lags_s": lags[valid_indices][::step].astype(np.float32),
+        "cc_curve": valid_cc[idx].astype(np.float32),
+        "lags_s": lags[valid_indices][idx].astype(np.float32),
     }

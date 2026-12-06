@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import folium
+import librosa
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -260,7 +261,7 @@ def _load_cached_model(
             None,
             {},
             f"Чекпоинт модели не найден по пути `{ckpt_path}`. "
-            "Запустите обучение (`python -m src.train`) для генерации `models/zhylypulse_best.pt`.",
+            "Запустите обучение (`python -m src.train --data-dir data/processed/clips`) для генерации `models/zhylypulse_best.pt`.",
         )
 
     device = torch.device("cpu")
@@ -324,7 +325,7 @@ def _normalize_length(sig: np.ndarray, target_len: int = N_SAMPLES) -> np.ndarra
 
 def _resample_audio(sig: np.ndarray, orig_sr: int, target_sr: int = SR) -> np.ndarray:
     """Resample 1D float32 audio to ``target_sr`` using polyphase filtering."""
-    if orig_sr == target_sr or orig_sr <= 0:
+    if sig.size == 0 or orig_sr == target_sr or orig_sr <= 0:
         return sig.astype(np.float32)
     gcd = math.gcd(int(orig_sr), int(target_sr))
     up = int(target_sr) // gcd
@@ -338,14 +339,17 @@ def _load_wav_channels(source: Path | bytes) -> tuple[np.ndarray, int]:
     if HAS_SOUNDFILE:
         buf = io.BytesIO(source) if isinstance(source, bytes) else source
         data, file_sr = sf.read(buf, dtype="float32", always_2d=True)
-        return data.T, int(file_sr)
-    buf = io.BytesIO(source) if isinstance(source, bytes) else str(source)
-    file_sr, raw = wavfile.read(buf)
-    arr = np.asarray(raw, dtype=np.float32)
-    if np.issubdtype(raw.dtype, np.integer):
-        max_val = float(np.iinfo(raw.dtype).max)
-        arr = arr / max(max_val, 1.0)
-    channels = arr[np.newaxis, :] if arr.ndim == 1 else arr.T
+        channels = data.T
+    else:
+        buf = io.BytesIO(source) if isinstance(source, bytes) else str(source)
+        file_sr, raw = wavfile.read(buf)
+        arr = np.asarray(raw, dtype=np.float32)
+        if np.issubdtype(raw.dtype, np.integer):
+            max_val = float(np.iinfo(raw.dtype).max)
+            arr = arr / max(max_val, 1.0)
+        channels = arr[np.newaxis, :] if arr.ndim == 1 else arr.T
+    if channels.size == 0 or channels.shape[1] == 0:
+        raise ValueError("WAV-файл не содержит аудиоданных.")
     return channels, int(file_sr)
 
 
@@ -569,8 +573,10 @@ def _plot_spectrogram_and_gradcam(
     """Build a dual Plotly chart showing Log-Mel spectrogram and Grad-CAM XAI overlay."""
     n_mels, n_frames = logmel.shape
     times_s = np.linspace(0.0, DURATION, n_frames)
-    mel_hz = np.geomspace(max(LOWCUT, 20.0), HIGHCUT, n_mels)
-    mel_labels = [f"{int(f)} Гц" for f in mel_hz]
+    mel_hz = librosa.mel_frequencies(
+        n_mels=n_mels + 2, fmin=LOWCUT, fmax=HIGHCUT
+    )[1:-1]
+    mel_labels = [f"{int(round(f))} Гц" for f in mel_hz]
 
     fig = make_subplots(
         rows=1,
@@ -981,26 +987,30 @@ def _render_tab_live_diagnostics(
     true_class: str | None = None
     true_distance_m: float | None = None
 
-    if selected_sample is not None:
-        true_class = selected_sample["true_class"]
-        true_distance_m = selected_sample["true_distance_m"]
-        sig_a_raw, sig_b_raw, is_stereo = _read_wav_source(
-            selected_sample["path"],
-            length_m=active_length_m,
-            velocity_mps=active_velocity,
-            assumed_distance_m=true_distance_m,
-            paired_b_path=selected_sample.get("path_b"),
-        )
-        seed_base = sum(ord(ch) for ch in selected_sample["name"])
-    else:
-        assert uploaded_file is not None
-        sig_a_raw, sig_b_raw, is_stereo = _read_wav_source(
-            uploaded_file.getvalue(),
-            length_m=active_length_m,
-            velocity_mps=active_velocity,
-            assumed_distance_m=None,
-        )
-        seed_base = sum(ord(ch) for ch in uploaded_file.name)
+    try:
+        if selected_sample is not None:
+            true_class = selected_sample["true_class"]
+            true_distance_m = selected_sample["true_distance_m"]
+            sig_a_raw, sig_b_raw, is_stereo = _read_wav_source(
+                selected_sample["path"],
+                length_m=active_length_m,
+                velocity_mps=active_velocity,
+                assumed_distance_m=true_distance_m,
+                paired_b_path=selected_sample.get("path_b"),
+            )
+            seed_base = sum(ord(ch) for ch in selected_sample["name"])
+        else:
+            assert uploaded_file is not None
+            sig_a_raw, sig_b_raw, is_stereo = _read_wav_source(
+                uploaded_file.getvalue(),
+                length_m=active_length_m,
+                velocity_mps=active_velocity,
+                assumed_distance_m=None,
+            )
+            seed_base = sum(ord(ch) for ch in uploaded_file.name)
+    except Exception as exc:
+        st.error(f"Не удалось прочитать WAV-файл: {exc}")
+        return
 
     # Mix independent urban traffic noise into both channels BEFORE DSP, CNN, and GCC-PHAT
     rng_a = np.random.default_rng(seed_base + int(snr_db + 100) * 17)
@@ -1260,7 +1270,7 @@ def _render_tab_benchmark(model_meta: dict[str, Any]) -> None:
     if not metrics_path.exists():
         st.warning(
             f"Файл бенчмарка `{metrics_path}` не найден. "
-            "Запустите скрипт оценки (`python -m src.evaluate`) для генерации `artifacts/metrics.json`."
+            "Запустите скрипт оценки (`python -m src.evaluate --data-dir data/processed/clips`) для генерации `artifacts/metrics.json`."
         )
         return
 
@@ -1417,6 +1427,18 @@ def _render_tab_benchmark(model_meta: dict[str, Any]) -> None:
                 )
         if report_rows:
             st.dataframe(pd.DataFrame(report_rows), use_container_width=True, hide_index=True)
+    elif isinstance(test_metrics.get("per_class_f1"), dict):
+        st.markdown("#### Детализация F1-Score по типам дефектов")
+        f1_rows = [
+            {
+                "Класс": CLASS_RU.get(cls_name, cls_name),
+                "F1-Score (%)": round(float(test_metrics["per_class_f1"][cls_name]) * 100.0, 2),
+            }
+            for cls_name in CLASSES
+            if cls_name in test_metrics["per_class_f1"]
+        ]
+        if f1_rows:
+            st.dataframe(pd.DataFrame(f1_rows), use_container_width=True, hide_index=True)
 
 
 def _render_tab_ethics_hardware(conf_threshold: float) -> None:
