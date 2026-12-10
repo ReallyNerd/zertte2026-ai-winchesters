@@ -11,7 +11,7 @@
 **ZhylyPulse AI** — система ранней виброакустической диагностики и точечной локализации утечек в магистральных и распределительных теплосетях Алматы на базе гибридного ML-пайплайна (**ResNet18 2D-CNN + Grad-CAM XAI + GCC-PHAT**), работающая в реальном времени на обычном CPU.
 
 - **Демо-видео:** [Смотреть на YouTube](https://youtu.be/tJYIlzs-jQM)
-- **Презентация проекта:** [`ZhylyPulseAI.pdf`]([https://drive.google.com/file/d/1FxLYDS-NMIfGpVbL7K1fWG-RSZnGdenh/view?usp=sharing](https://canva.link/bxkr554wqpdxeue))
+- **Презентация проекта:** [`ZhylyPulseAI.pdf`](https://canva.link/bxkr554wqpdxeue)
 
 ---
 
